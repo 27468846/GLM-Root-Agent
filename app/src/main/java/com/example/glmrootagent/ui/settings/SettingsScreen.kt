@@ -215,6 +215,12 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
             )
 
             Spacer(Modifier.height(12.dp))
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val ver = androidx.compose.runtime.remember(ctx) {
+                runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
+            }
+            Text("GLM Root Agent ${ver}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
             Text("常用线路", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

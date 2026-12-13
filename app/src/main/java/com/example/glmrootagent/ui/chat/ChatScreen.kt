@@ -894,8 +894,9 @@ private fun UserRow(bubble: ChatBubble, onOpenImage: (String) -> Unit) {
                 )
                 Spacer(Modifier.height(4.dp))
             }
-            if (bubble.text.isNotBlank()) {
-                Text(bubble.text, color = BubbleText, fontSize = 15.sp, lineHeight = 23.sp)
+            val shownText = cleanForDisplay(bubble.text)
+            if (shownText.isNotBlank()) {
+                Text(shownText, color = BubbleText, fontSize = 15.sp, lineHeight = 23.sp)
             }
         }
     }
@@ -918,7 +919,7 @@ private fun AssistantRow(bubble: ChatBubble) {
                 Text("正在生成…", color = TextSecondary, fontSize = 11.sp)
                 Spacer(Modifier.height(3.dp))
             }
-            MarkdownText(bubble.text.ifBlank { "…" })
+            MarkdownText(cleanForDisplay(bubble.text).ifBlank { "…" })
         }
     }
 }
@@ -946,4 +947,15 @@ private fun queryName(uri: android.net.Uri, context: android.content.Context): S
             if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
         }
     }.getOrNull() ?: "附件"
+}
+
+
+/** 渲染前最后一道过滤：任何工具标签/JSON 都不该出现在气泡里。 */
+private fun cleanForDisplay(raw: String): String {
+    if (raw.isBlank()) return raw
+    var out = com.example.glmrootagent.core.tool.ToolInvocationParser.stripToolBlocks(raw)
+    out = out.replace(Regex("<tool_call>.*$", RegexOption.DOT_MATCHES_ALL), "")
+    out = out.replace(Regex("\\{\\s*\"tool\"\\s*:.*$", RegexOption.DOT_MATCHES_ALL), "")
+    out = out.replace(Regex("\\{\\s*\"action\"\\s*:.*$", RegexOption.DOT_MATCHES_ALL), "")
+    return out.trim()
 }
