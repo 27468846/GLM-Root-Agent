@@ -1,6 +1,7 @@
 package com.example.glmrootagent
 
 import android.app.Application
+import com.example.glmrootagent.core.net.NetTrace
 import com.example.glmrootagent.core.mcp.McpManager
 import com.example.glmrootagent.core.schedule.ScheduleNotifier
 import com.example.glmrootagent.core.schedule.ScheduleScheduler
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 class GlmApp : Application() {
 
     override fun onCreate() {
+        NetTrace.attach(this)
         super.onCreate()
         McpManager.init(this)
         ToolRegistry.dynamicProvider = { McpManager.toolSpecs() }

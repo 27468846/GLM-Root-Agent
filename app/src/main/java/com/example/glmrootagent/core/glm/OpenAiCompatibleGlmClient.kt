@@ -12,6 +12,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import com.example.glmrootagent.core.net.NetTrace
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -58,6 +59,7 @@ class OpenAiCompatibleGlmClient(
 
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
+                NetTrace.record("非流式请求失败：${e.javaClass.simpleName} ${e.message.orEmpty()}")
                 trySend(GlmStreamResult.Error(e.message ?: e.javaClass.simpleName))
                 close()
             }
@@ -65,6 +67,9 @@ class OpenAiCompatibleGlmClient(
             override fun onResponse(call: Call, response: okhttp3.Response) {
                 try {
                     val body = response.body?.string().orEmpty()
+                    NetTrace.record(
+                        "非流式响应 HTTP ${response.code} · ${response.header("Content-Type").orEmpty()} · ${body.length} 字节"
+                    )
                     if (!response.isSuccessful) {
                         trySend(GlmStreamResult.Error(describeError(response.code, body)))
                         return
@@ -105,11 +110,13 @@ class OpenAiCompatibleGlmClient(
 
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
+                NetTrace.record("流式请求失败：${e.javaClass.simpleName} ${e.message.orEmpty()}")
                 trySend(GlmStreamResult.Error(e.message ?: e.javaClass.simpleName))
                 close()
             }
 
             override fun onResponse(call: Call, response: okhttp3.Response) {
+                NetTrace.record("流式响应 HTTP ${response.code} · ${response.header("Content-Type").orEmpty()}")
                 var doneSent = false
                 try {
                     if (!response.isSuccessful) {

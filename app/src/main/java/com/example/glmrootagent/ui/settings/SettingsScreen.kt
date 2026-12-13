@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -51,6 +52,7 @@ import com.example.glmrootagent.core.backup.DataBackup
 import com.example.glmrootagent.core.glm.ConnectionProbe
 import com.example.glmrootagent.core.glm.GlmConfig
 import com.example.glmrootagent.core.glm.ModelListClient
+import com.example.glmrootagent.core.net.NetTrace
 import com.example.glmrootagent.core.memory.AgentMemoryStore
 import com.example.glmrootagent.core.root.SukiSuRootHelper
 import com.example.glmrootagent.core.settings.SettingsStore
@@ -91,6 +93,7 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
     var saved by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val modelListClient = remember { ModelListClient() }
 
     val pickLlm = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -343,6 +346,31 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
                 if (probing) {
                     Spacer(Modifier.width(10.dp))
                     CircularProgressIndicator(Modifier.width(16.dp), strokeWidth = 2.dp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = {
+                    val version = runCatching {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull() ?: "?"
+                    val host = runCatching { java.net.URI(baseUrl).host }.getOrNull() ?: baseUrl
+                    val text = buildString {
+                        appendLine("GLM Root Agent v$version")
+                        appendLine("协议：${ApiProtocol.fromKey(protocolKey).label}　流式：${if (streamEnabled) "开" else "关"}")
+                        appendLine("主机：$host　模型：${model.ifBlank { "（空）" }}")
+                        appendLine("────────")
+                        appendLine(NetTrace.dump())
+                    }
+                    val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    manager.setPrimaryClip(android.content.ClipData.newPlainText("diag", text))
+                    probeOk = true
+                    probeMessage = "诊断信息已复制（不含 API Key），可以直接发给我"
+                }) { Text("复制网络诊断") }
+                Spacer(Modifier.width(10.dp))
+                OutlinedButton(onClick = { NetTrace.clear(); probeMessage = "已清空网络事件" }) {
+                    Text("清空记录")
                 }
             }
             probeMessage?.let {
