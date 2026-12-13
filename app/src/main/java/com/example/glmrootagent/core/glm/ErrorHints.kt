@@ -43,6 +43,12 @@ object ErrorHints {
             lower.contains("404") || lower.contains("not found") ->
                 "接口不存在（404）：Base URL 或模型名写错了，检查是否多了/少了 /v1。"
 
+            lower.contains("queue max_wait_ms") || lower.contains("overloaded") ||
+                lower.contains("queue") && lower.contains("limit") ->
+                "对方排队超时：这条线路的调度队列在 15 秒内没排到执行位（服务过载），" +
+                    "和你的地址、Key、请求内容都无关。换一个轻一点的模型（比如 z-ai/glm-5.3-flash、" +
+                    "minimaxai/minimax-m3.1-flash、google/gemma-3-12b-it），或过几分钟再试。"
+
             lower.contains("503") || lower.contains("502") || lower.contains("service unavailable") ||
                 lower.contains("bad gateway") ->
                 "服务端暂时不可用（502/503）：请求已经到达对方，是模型后端没起来或在排队。" +
