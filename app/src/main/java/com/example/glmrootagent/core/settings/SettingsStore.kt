@@ -42,6 +42,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt("max_tokens", 8192)
         set(value) = prefs.edit().putInt("max_tokens", value.coerceIn(256, 65536)).apply()
 
+    /** 流式输出。默认关：部分中转接口收到 stream=true 会直接断连。 */
+    var streamEnabled: Boolean
+        get() = prefs.getBoolean("stream_enabled", false)
+        set(value) = prefs.edit().putBoolean("stream_enabled", value).apply()
+
     var localLlmPath: String
         get() = prefs.getString("local_llm_path", "").orEmpty()
         set(value) = prefs.edit().putString("local_llm_path", value.trim()).apply()

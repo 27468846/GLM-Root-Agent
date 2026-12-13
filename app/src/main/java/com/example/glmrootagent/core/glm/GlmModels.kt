@@ -6,7 +6,9 @@ data class GlmConfig(
     val model: String,
     val systemPrompt: String,
     val temperature: Float = 0.7f,
-    val maxTokens: Int = 8192
+    val maxTokens: Int = 8192,
+    /** true 走 SSE 流式；false 一次拿完整回复。中转接口经常不支持流式，所以默认关。 */
+    val stream: Boolean = false
 )
 
 /** 一条待发送的消息附件。uri 由 SAF 选择器返回；type 用于判断图片还是文件。 */

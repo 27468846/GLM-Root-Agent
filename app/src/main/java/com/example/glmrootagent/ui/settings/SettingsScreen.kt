@@ -87,6 +87,7 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
     var systemPrompt by remember { mutableStateOf(store.systemPrompt) }
     var temperature by remember { mutableStateOf(store.temperature) }
     var maxTokensText by remember { mutableStateOf(store.maxTokens.toString()) }
+    var streamEnabled by remember { mutableStateOf(store.streamEnabled) }
     var saved by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
@@ -490,6 +491,22 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("流式输出", fontSize = 13.sp)
+                Text(
+                    "打开是打字机效果；部分中转接口收到 stream 会直接断连，出问题就关掉。默认关。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = streamEnabled,
+                onCheckedChange = { streamEnabled = it; saved = false }
+            )
+        }
+
         Spacer(Modifier.height(18.dp))
         Button(onClick = {
             store.runMode = runMode
@@ -501,6 +518,7 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
             store.localMmprojPath = localMmproj
             store.systemPrompt = systemPrompt
             store.temperature = temperature
+            store.streamEnabled = streamEnabled
             maxTokensText.toIntOrNull()?.let { store.maxTokens = it }
             saved = true
         }) {

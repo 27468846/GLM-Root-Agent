@@ -1,5 +1,16 @@
 # 变更记录
 
+## 0.8.0
+
+**修复：能发出请求但一直不说话（连接中断 / timeout）**
+- 根因：0.5 之后请求一律带 `stream: true` 走 SSE。部分中转/兼容接口收到 stream 就直接 RST（Android 上表现为 `Software caused connection abort`），或者干脆不回一行，最后读超时。
+- 现在**默认非流式**：一次 POST 拿完整 JSON，最稳；想打字机效果在设置里打开「流式输出」。
+- 流式失败且一个字都没收到时，自动用非流式重试一次，不会让你重启 App 或换接口。
+- 流式路径也会看 `Content-Type`：服务端其实返回 `application/json` 时直接按完整回复解析，不再干等 event-stream。
+- 三种协议（OpenAI 兼容 / Anthropic / Gemini）都补齐了非流式实现，开关对三家都生效。
+- HTTP 客户端固定走 HTTP/1.1：部分中转与移动网络代理对 HTTP/2 处理有 bug，会直接 RST 连接（就是 `Software caused connection abort` 的一种来源）。
+- 错误里带上 HTTP 状态码和响应体前 300 字，不再只有一句 "timeout"。
+
 ## 0.7.0
 
 **新增：数据备份与恢复**

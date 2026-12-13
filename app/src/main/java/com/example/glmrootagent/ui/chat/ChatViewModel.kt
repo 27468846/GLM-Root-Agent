@@ -603,6 +603,45 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 把一段流灌进气泡，返回错误文本（null 表示这段没有出错）。 */
+    private suspend fun pump(
+        stream: Flow<GlmStreamResult>,
+        assistantId: String,
+        buffer: StringBuilder
+    ): String? {
+        var errorMessage: String? = null
+        try {
+            stream.collect { result ->
+                when (result) {
+                    is GlmStreamResult.TextDelta -> {
+                        buffer.append(result.text)
+                        replaceAssistant(assistantId, visibleText(buffer), BubblePhase.Thinking)
+                        persist(force = false)
+                    }
+                    is GlmStreamResult.ToolCallReady -> {
+                        replaceAssistant(
+                            assistantId,
+                            visibleText(buffer) + "\n[工具调用: ${result.call.name}]",
+                            BubblePhase.Action
+                        )
+                        persist(force = false)
+                    }
+                    is GlmStreamResult.Done -> Unit
+                    is GlmStreamResult.Error -> errorMessage = ErrorHints.explain(result.message)
+                }
+            }
+        } catch (cancel: CancellationException) {
+            if (buffer.isNotBlank()) {
+                history.add(ChatMessage("assistant", "$buffer\n[本段回复被用户停止]"))
+                replaceAssistant(assistantId, visibleText(buffer), BubblePhase.Result)
+            }
+            throw cancel
+        } catch (e: Throwable) {
+            errorMessage = ErrorHints.explain(e)
+        }
+        return errorMessage
+    }
+
     private suspend fun streamOnce(
         assistantId: String,
         buffer: StringBuilder,
@@ -638,7 +677,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     model = settings.cloudModel,
                     systemPrompt = settings.systemPrompt,
                     temperature = settings.temperature,
-                    maxTokens = settings.maxTokens
+                    maxTokens = settings.maxTokens,
+                    stream = settings.streamEnabled
                 )
             ).chat(requestMessages, emptyList())
         } else {
@@ -651,35 +691,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             localEngine.generate(requestMessages)
         }
 
-        var errorMessage: String? = null
-        try {
-            stream.collect { result ->
-                when (result) {
-                    is GlmStreamResult.TextDelta -> {
-                        buffer.append(result.text)
-                        replaceAssistant(assistantId, visibleText(buffer), BubblePhase.Thinking)
-                        persist(force = false)
-                    }
-                    is GlmStreamResult.ToolCallReady -> {
-                        replaceAssistant(
-                            assistantId,
-                            visibleText(buffer) + "\n[工具调用: ${result.call.name}]",
-                            BubblePhase.Action
-                        )
-                        persist(force = false)
-                    }
-                    is GlmStreamResult.Done -> Unit
-                    is GlmStreamResult.Error -> errorMessage = ErrorHints.explain(result.message)
-                }
-            }
-        } catch (cancel: CancellationException) {
-            if (buffer.isNotBlank()) {
-                history.add(ChatMessage("assistant", "$buffer\n[本段回复被用户停止]"))
-                replaceAssistant(assistantId, visibleText(buffer), BubblePhase.Result)
-            }
-            throw cancel
-        } catch (e: Throwable) {
-            errorMessage = ErrorHints.explain(e)
+        var errorMessage = pump(stream, assistantId, buffer)
+
+        // 流式没有被服务端支持（很多中转收到 stream 就断连）时，自动用非流式重试一次。
+        // 只在「一个字都没收到」时重试，避免把已经显示了一半的回复推翻重来。
+        if (errorMessage != null && buffer.isEmpty() && settings.isCloudMode && settings.streamEnabled) {
+            val retry = LlmClientFactory.create(
+                ApiProtocol.fromKey(settings.cloudProtocol),
+                GlmConfig(
+                    baseUrl = settings.cloudBaseUrl,
+                    apiKey = settings.cloudApiKey,
+                    model = settings.cloudModel,
+                    systemPrompt = settings.systemPrompt,
+                    temperature = settings.temperature,
+                    maxTokens = settings.maxTokens,
+                    stream = false
+                )
+            ).chat(requestMessages, emptyList())
+            errorMessage = pump(retry, assistantId, buffer)
         }
 
         recordUsage(startedAt, promptChars, buffer.toString(), errorMessage == null && buffer.isNotBlank())
@@ -855,7 +884,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         model = settings.cloudModel,
                         systemPrompt = system,
                         temperature = 0.2f,
-                        maxTokens = 2048
+                        maxTokens = 2048,
+                        stream = false
                     )
                 ).chat(listOf(ChatMessage("system", system)) + messages, emptyList())
                     .collect { chunk ->
@@ -913,7 +943,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             model = settings.cloudModel,
             systemPrompt = settings.systemPrompt,
             temperature = settings.temperature,
-            maxTokens = settings.maxTokens
+            maxTokens = settings.maxTokens,
+            stream = false
         )
         val system = buildString {
             append(settings.systemPrompt)

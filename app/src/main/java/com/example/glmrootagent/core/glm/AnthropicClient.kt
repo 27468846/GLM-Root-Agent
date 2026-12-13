@@ -8,6 +8,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -15,7 +16,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Anthropic Messages API（Claude 官方与兼容端点）。 */
+/** Anthropic Messages API（Claude 官方与兼容端点），流式/非流式都支持。 */
 class AnthropicClient(private val config: GlmConfig) : GlmClient {
 
     private val client = OkHttpClient.Builder()
@@ -23,34 +24,70 @@ class AnthropicClient(private val config: GlmConfig) : GlmClient {
         .writeTimeout(60, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        // 只用 HTTP/1.1：部分中转与移动网络代理对 HTTP/2 处理有 bug，会直接 RST 连接。
+        .protocols(listOf(Protocol.HTTP_1_1))
         .build()
 
     override fun chat(
         messages: List<ChatMessage>,
         tools: List<AgentToolDefinition>
+    ): Flow<GlmStreamResult> =
+        if (config.stream) chatStream(messages, tools) else chatOnce(messages, tools)
+
+    // ---------------- 非流式 ----------------
+
+    private fun chatOnce(
+        messages: List<ChatMessage>,
+        tools: List<AgentToolDefinition>
     ): Flow<GlmStreamResult> = callbackFlow {
-        val system = messages.filter { it.role == "system" }
-            .joinToString("\n\n") { it.content }
-            .trim()
+        val call = client.newCall(buildRequest(buildPayload(messages, stream = false)))
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                trySend(GlmStreamResult.Error(e.message ?: e.javaClass.simpleName))
+                close()
+            }
 
-        val payload = JSONObject().apply {
-            put("model", config.model)
-            put("max_tokens", config.maxTokens)
-            put("temperature", config.temperature.toDouble())
-            put("stream", true)
-            if (system.isNotBlank()) put("system", system)
-            put("messages", buildTurns(messages))
-        }
+            override fun onResponse(call: Call, response: okhttp3.Response) {
+                try {
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        trySend(GlmStreamResult.Error(describeError(response.code, body)))
+                        return
+                    }
+                    val json = runCatching { JSONObject(body) }.getOrNull()
+                    val text = buildString {
+                        val blocks = json?.optJSONArray("content")
+                        if (blocks != null) {
+                            for (i in 0 until blocks.length()) {
+                                val block = blocks.optJSONObject(i) ?: continue
+                                if (block.optString("type") == "text") append(block.optString("text"))
+                            }
+                        }
+                    }
+                    if (text.isBlank()) {
+                        trySend(GlmStreamResult.Error("Anthropic 返回了空回复：\n${body.take(500)}"))
+                    } else {
+                        trySend(GlmStreamResult.TextDelta(text))
+                        trySend(GlmStreamResult.Done(json?.optString("stop_reason").orEmpty().ifBlank { "stop" }))
+                    }
+                } catch (e: Throwable) {
+                    trySend(GlmStreamResult.Error("读取响应失败：${e.message ?: e.javaClass.simpleName}"))
+                } finally {
+                    response.close()
+                    close()
+                }
+            }
+        })
+        awaitClose { call.cancel() }
+    }
 
-        val request = Request.Builder()
-            .url(ProviderUrls.chatUrl(ApiProtocol.ANTHROPIC, config.baseUrl, config.model))
-            .addHeader("x-api-key", config.apiKey.trim().removePrefix("Bearer ").trim())
-            .addHeader("anthropic-version", "2023-06-01")
-            .addHeader("Content-Type", "application/json")
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .build()
+    // ---------------- 流式 ----------------
 
-        val call = client.newCall(request)
+    private fun chatStream(
+        messages: List<ChatMessage>,
+        tools: List<AgentToolDefinition>
+    ): Flow<GlmStreamResult> = callbackFlow {
+        val call = client.newCall(buildRequest(buildPayload(messages, stream = true)))
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 trySend(GlmStreamResult.Error(e.message ?: "网络错误"))
@@ -62,10 +99,7 @@ class AnthropicClient(private val config: GlmConfig) : GlmClient {
                 try {
                     if (!response.isSuccessful) {
                         val body = response.body?.string().orEmpty()
-                        val detail = runCatching {
-                            JSONObject(body).optJSONObject("error")?.optString("message")
-                        }.getOrNull()
-                        trySend(GlmStreamResult.Error(if (detail.isNullOrBlank()) "HTTP ${response.code}" else "HTTP ${response.code}：$detail"))
+                        trySend(GlmStreamResult.Error(describeError(response.code, body)))
                         done = true
                         return
                     }
@@ -102,8 +136,39 @@ class AnthropicClient(private val config: GlmConfig) : GlmClient {
                 }
             }
         })
-
         awaitClose { call.cancel() }
+    }
+
+    // ---------------- 组装 ----------------
+
+    private fun buildPayload(messages: List<ChatMessage>, stream: Boolean): JSONObject {
+        val system = messages.filter { it.role == "system" }
+            .joinToString("\n\n") { it.content }
+            .trim()
+        return JSONObject().apply {
+            put("model", config.model)
+            put("max_tokens", config.maxTokens)
+            put("temperature", config.temperature.toDouble())
+            put("stream", stream)
+            if (system.isNotBlank()) put("system", system)
+            put("messages", buildTurns(messages))
+        }
+    }
+
+    private fun buildRequest(payload: JSONObject): Request =
+        Request.Builder()
+            .url(ProviderUrls.chatUrl(ApiProtocol.ANTHROPIC, config.baseUrl, config.model))
+            .addHeader("x-api-key", config.apiKey.trim().removePrefix("Bearer ").trim())
+            .addHeader("anthropic-version", "2023-06-01")
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+
+    private fun describeError(code: Int, body: String): String {
+        val detail = runCatching {
+            JSONObject(body).optJSONObject("error")?.optString("message")
+        }.getOrNull()
+        return if (detail.isNullOrBlank()) "HTTP $code：${body.take(300)}" else "HTTP $code：$detail"
     }
 
     private fun parseEvent(data: String): GlmStreamResult? = runCatching {
