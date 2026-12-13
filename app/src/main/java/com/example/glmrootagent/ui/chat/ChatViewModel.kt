@@ -714,7 +714,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
         // 502/503 是对方后端暂时不可用，隔两秒自动再试一次，别让用户手动重发
         if (errorMessage != null && buffer.isEmpty() && settings.isCloudMode &&
-            (errorMessage.contains("HTTP 503") || errorMessage.contains("HTTP 502"))
+            (errorMessage.contains("HTTP 503") || errorMessage.contains("HTTP 502")) &&
+            !errorMessage.contains("排队", ignoreCase = false) &&
+            !errorMessage.contains("Overloaded", ignoreCase = true) &&
+            !errorMessage.contains("queue max_wait", ignoreCase = true)
         ) {
             delay(2000)
             val retry = LlmClientFactory.create(

@@ -83,6 +83,8 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
     var probing by remember { mutableStateOf(false) }
     var probeMessage by remember { mutableStateOf<String?>(null) }
     var probeOk by remember { mutableStateOf(false) }
+    var sweepRunning by remember { mutableStateOf(false) }
+    var sweepResults by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
 
     var localLlm by remember { mutableStateOf(store.localLlmPath) }
     var localMmproj by remember { mutableStateOf(store.localMmprojPath) }
@@ -373,6 +375,50 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
                     Text("清空记录")
                 }
             }
+            if (models.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    enabled = !sweepRunning,
+                    onClick = {
+                        sweepRunning = true
+                        sweepResults = emptyList()
+                        scope.launch {
+                            val targets = models.take(6)
+                            val out = mutableListOf<Pair<String, String>>()
+                            targets.forEach { target ->
+                                val result = ConnectionProbe.probe(
+                                    ApiProtocol.fromKey(protocolKey),
+                                    GlmConfig(
+                                        baseUrl = baseUrl,
+                                        apiKey = apiKey,
+                                        model = target,
+                                        systemPrompt = "",
+                                        temperature = 0f,
+                                        maxTokens = 16
+                                    )
+                                )
+                                val brief = if (result.ok) "通 ${result.millis}ms"
+                                else result.message.lineSequence().firstOrNull().orEmpty().take(60)
+                                out += target to brief
+                                sweepResults = out.toList()
+                            }
+                            sweepRunning = false
+                        }
+                    }
+                ) { Text(if (sweepRunning) "逐个测试中…" else "逐个测前 6 个模型") }
+                if (sweepResults.isNotEmpty()) {
+                    sweepResults.forEach { (name, state) ->
+                        Text(
+                            "· $name → $state",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (state.startsWith("通")) Success else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+
             probeMessage?.let {
                 Text(
                     it,
