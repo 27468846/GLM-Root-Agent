@@ -47,7 +47,9 @@ object ToolInvocationParser {
     }
 
     private fun parseObject(raw: String): ToolInvocation? {
-        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val json = runCatching { JSONObject(raw) }.getOrNull()
+            ?: runCatching { JSONObject(repairStringBreaks(raw)) }.getOrNull()
+            ?: return null
         val name = json.optString("tool").ifBlank { json.optString("action") }
             .trim().lowercase()
         if (name.isBlank()) return null
@@ -64,6 +66,37 @@ object ToolInvocationParser {
             }
         }
         return ToolInvocation(name, args)
+    }
+
+    /**
+     * 模型写多行 content 时，经常在 JSON 字符串里直接换行（不写 \n），
+     * 严格解析会整块失败。这里把字符串内部的裸换行/制表符转义掉再试一次。
+     */
+    private fun repairStringBreaks(raw: String): String {
+        val out = StringBuilder(raw.length + 32)
+        var inString = false
+        var escaped = false
+        raw.forEach { c ->
+            when {
+                escaped -> {
+                    out.append(c)
+                    escaped = false
+                }
+                c == '\\' && inString -> {
+                    out.append(c)
+                    escaped = true
+                }
+                c == '"' -> {
+                    out.append(c)
+                    inString = !inString
+                }
+                inString && c == '\n' -> out.append("\\n")
+                inString && c == '\r' -> out.append("\\r")
+                inString && c == '\t' -> out.append("\\t")
+                else -> out.append(c)
+            }
+        }
+        return out.toString()
     }
 
     private fun extractJsonObjects(text: String): List<String> {

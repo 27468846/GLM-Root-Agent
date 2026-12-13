@@ -11,7 +11,12 @@ import org.json.JSONObject
 data class FileAction(
     val action: String,
     val path: String,
-    val query: String? = null
+    val query: String? = null,
+    val content: String? = null,
+    val append: Boolean = false,
+    val find: String? = null,
+    val replace: String? = null,
+    val replaceAll: Boolean = true
 ) {
     /** 用于判断模型是否在重复同一个动作。 */
     val key: String get() = "$action|$path|${query.orEmpty()}"

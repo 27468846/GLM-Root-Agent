@@ -443,6 +443,16 @@ fun ChatScreen(
             onDelete = { id -> viewModel.deleteSession(id) },
             onClear = { viewModel.clearConversation(); showSessions = false },
             onSearch = viewModel::searchSessions,
+            onExportAll = {
+                val markdown = viewModel.exportAllSessions()
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "GLM Agent 全部对话")
+                    putExtra(Intent.EXTRA_TEXT, markdown)
+                }
+                context.startActivity(Intent.createChooser(send, "导出全部对话"))
+                showSessions = false
+            },
             onRegenerate = {
                 viewModel.regenerate()
                 showSessions = false
@@ -520,7 +530,8 @@ private fun SessionsDialog(
     onDelete: (String) -> Unit,
     onClear: () -> Unit,
     onRegenerate: () -> Unit,
-    onSearch: (String) -> Unit
+    onSearch: (String) -> Unit,
+    onExportAll: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
@@ -606,6 +617,14 @@ private fun SessionsDialog(
                     .padding(horizontal = 18.dp),
                 horizontalArrangement = Arrangement.End
             ) {
+                Text(
+                    "导出全部",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clickable { onExportAll() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
                 Text(
                     "重新生成",
                     color = Accent,

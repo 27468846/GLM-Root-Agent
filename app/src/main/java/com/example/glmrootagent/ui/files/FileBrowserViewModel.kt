@@ -40,6 +40,7 @@ class FileBrowserViewModel(app: Application) : AndroidViewModel(app) {
         val preview: Preview? = null,
         val prompt: Prompt? = null,
         val confirmDelete: String? = null,
+        val confirmUnzip: String? = null,
         val toast: String? = null
     )
 
@@ -60,6 +61,58 @@ class FileBrowserViewModel(app: Application) : AndroidViewModel(app) {
         val start = listOf(File("/sdcard"), fallbackRoot)
             .firstOrNull { it.exists() && it.canRead() } ?: fallbackRoot
         open(start.absolutePath)
+    }
+
+    /** .zip 先问一句再解，避免点错就在原地铺一堆文件。 */
+    fun askUnzip(path: String) {
+        _state.value = _state.value.copy(confirmUnzip = path)
+    }
+
+    fun dismissUnzip() {
+        _state.value = _state.value.copy(confirmUnzip = null)
+    }
+
+    fun confirmUnzipNow() {
+        val archive = _state.value.confirmUnzip ?: return
+        _state.value = _state.value.copy(confirmUnzip = null, toast = "正在解压…")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { unzip(File(archive)) }
+            _state.value = _state.value.copy(toast = result)
+            loadEntries(_state.value.path)
+        }
+    }
+
+    private fun unzip(archive: File): String {
+        if (!archive.isFile) return "文件不存在"
+        val target = File(archive.parentFile, archive.name.removeSuffix(".zip").removeSuffix(".ZIP"))
+        val created = target.exists() || target.mkdirs()
+        if (!created) return "建不了目标目录：${target.absolutePath}"
+        val targetPath = target.canonicalPath + File.separator
+        var files = 0
+        var bytes = 0L
+        return runCatching {
+            java.util.zip.ZipInputStream(archive.inputStream().buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val out = File(target, entry.name)
+                    if (!out.canonicalPath.startsWith(targetPath)) {
+                        return "压缩包里有越界路径（${entry.name}），已停止"
+                    }
+                    if (entry.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().buffered().use { stream ->
+                            bytes += zip.copyTo(stream)
+                        }
+                        files++
+                    }
+                    zip.closeEntry()
+                    if (files > 5000) return "条目超过 5000 个，已停止"
+                }
+            }
+            "已解压 $files 个文件（${sizeText(bytes)}）到 ${target.name}/"
+        }.getOrElse { "解压失败：${it.message ?: "压缩包损坏或没有写权限"}" }
     }
 
     fun open(path: String) {

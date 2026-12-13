@@ -210,6 +210,7 @@ fun FileBrowserScreen(
                             onClick = {
                                 when {
                                     entry.isDir -> viewModel.open(entry.path)
+                                    entry.name.endsWith(".zip", ignoreCase = true) -> viewModel.askUnzip(entry.path)
                                     isImage(entry.name) -> viewModel.openPreview(entry)
                                     else -> viewModel.startEdit(entry)
                                 }
@@ -347,6 +348,17 @@ fun FileBrowserScreen(
             onChange = viewModel::updatePrompt,
             onConfirm = { viewModel.submitPrompt() },
             onCancel = { viewModel.dismissPrompt() }
+        )
+    }
+
+    // 解压确认
+    state.confirmUnzip?.let { path ->
+        val target = path.substringAfterLast('/').removeSuffix(".zip").removeSuffix(".ZIP")
+        ConfirmDialog(
+            title = "解压 ${path.substringAfterLast('/')}",
+            message = "会解到同目录下的 $target/，同名文件会被覆盖。",
+            onConfirm = { viewModel.confirmUnzipNow() },
+            onCancel = { viewModel.dismissUnzip() }
         )
     }
 

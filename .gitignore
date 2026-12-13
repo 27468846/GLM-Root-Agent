@@ -16,3 +16,6 @@ local.properties
 *.jks
 *.keystore
 captures/
+
+root-helper/.cxx/
+.cxx/

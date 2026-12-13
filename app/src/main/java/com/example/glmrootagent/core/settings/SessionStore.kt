@@ -198,6 +198,13 @@ class SessionStore(context: Context) {
         }
     }
 
+    /** 全部对话拼成一份 Markdown，按更新时间倒序。 */
+    fun exportAllMarkdown(): String {
+        val metas = list()
+        if (metas.isEmpty()) return "# GLM Root Agent 对话备份\n\n（还没有对话）"
+        return metas.joinToString("\n\n") { exportMarkdown(it.id) }
+    }
+
     // ---------------- 内部 ----------------
 
     private fun writeAtomic(file: File, content: String) {

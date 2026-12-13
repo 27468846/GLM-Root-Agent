@@ -44,6 +44,11 @@ object ToolRegistry {
         ToolSpec("stat", "查看文件或目录信息", "path:string", ToolCategory.FILE),
         ToolSpec("find", "按文件名关键词搜索", "path:string, query:string", ToolCategory.FILE,
             examples = listOf("""{"tool":"find","args":{"path":"/sdcard","query":"log"}}""")),
+        ToolSpec("write", "写入文本文件（覆盖或追加，原文件自动备份 .bak.时间戳）",
+            "path:string, content:string, append?:boolean", ToolCategory.FILE,
+            examples = listOf("""{"tool":"write","args":{"path":"/sdcard/note.md","content":"# 标题"}}""")),
+        ToolSpec("patch", "按原文片段精确替换文件内容（自动备份，默认替换全部命中）",
+            "path:string, find:string, replace:string, all?:boolean", ToolCategory.FILE),
 
         // ---------- 终端 ----------
         ToolSpec(
@@ -133,6 +138,7 @@ object ToolRegistry {
         appendLine()
         appendLine("规则：")
         appendLine("1. 路径写绝对路径；不确定就先 list 上一级。")
+        appendLine("   改文件用 patch（先 read 拿到原文再精确替换），新建/整体重写用 write；两者都会自动备份。")
         appendLine("2. 破坏性操作（禁用应用、改系统开关）先说明后果再执行。")
         appendLine("3. 不需要动手时直接正常回答，不要附带 JSON。")
         appendLine("4. 工具报错就如实说明，换一条路或请用户确认，不要重复同一个失败调用。")

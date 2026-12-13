@@ -63,7 +63,7 @@ class AgentToolExecutor(
         when (call.name) {
             "fetch_url" -> fetchUrl(call)
             "open_uri" -> openUri(call)
-            "list", "read", "stat", "find" -> runFileTool(call)
+            "list", "read", "stat", "find", "write", "patch" -> runFileTool(call)
             "shell" -> runShell(call)
             "device_info" -> deviceInfo()
             "screenshot" -> screenshot()
@@ -119,7 +119,18 @@ class AgentToolExecutor(
     private suspend fun runFileTool(call: ToolInvocation): ToolResult {
         val path = call.string("path")
             ?: return ToolResult(false, "缺少路径", "${call.name} 需要 path。")
-        val result = files.execute(FileAction(call.name, path, call.string("query")))
+        val result = files.execute(
+            FileAction(
+                action = call.name,
+                path = path,
+                query = call.string("query"),
+                content = call.string("content"),
+                append = call.args.optBoolean("append", false),
+                find = call.string("find") ?: call.string("old"),
+                replace = call.string("replace") ?: call.string("new"),
+                replaceAll = call.args.optBoolean("all", true)
+            )
+        )
         return ToolResult(result.ok, result.summary, result.detail)
     }
 

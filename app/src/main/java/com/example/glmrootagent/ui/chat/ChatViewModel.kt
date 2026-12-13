@@ -21,6 +21,7 @@ import com.example.glmrootagent.core.settings.SettingsStore
 import com.example.glmrootagent.core.skill.SkillRepository
 import com.example.glmrootagent.core.usage.UsageStore
 import com.example.glmrootagent.core.tool.AgentToolExecutor
+import com.example.glmrootagent.core.glm.ErrorHints
 import com.example.glmrootagent.core.tool.ApprovalPolicy
 import com.example.glmrootagent.core.tool.ApprovalRequest
 import com.example.glmrootagent.core.tool.ToolInvocation
@@ -164,6 +165,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun exportCurrentSession(): String = sessions.exportMarkdown(currentSessionId)
+
+    /** 把本机全部对话导出成一份 Markdown，用于备份/迁移。 */
+    fun exportAllSessions(): String = sessions.exportAllMarkdown()
 
     fun clearConversation() {
         if (_uiState.value.sending) return
@@ -665,7 +669,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         persist(force = false)
                     }
                     is GlmStreamResult.Done -> Unit
-                    is GlmStreamResult.Error -> errorMessage = result.message
+                    is GlmStreamResult.Error -> errorMessage = ErrorHints.explain(result.message)
                 }
             }
         } catch (cancel: CancellationException) {
@@ -675,7 +679,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             throw cancel
         } catch (e: Throwable) {
-            errorMessage = e.message ?: "连接中断"
+            errorMessage = ErrorHints.explain(e)
         }
 
         recordUsage(startedAt, promptChars, buffer.toString(), errorMessage == null && buffer.isNotBlank())
@@ -928,7 +932,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 .collect { chunk ->
                     when (chunk) {
                         is GlmStreamResult.TextDelta -> buffer.append(chunk.text)
-                        is GlmStreamResult.Error -> error = chunk.message
+                        is GlmStreamResult.Error -> error = ErrorHints.explain(chunk.message)
                         else -> Unit
                     }
                 }

@@ -33,7 +33,7 @@ class OpenAiCompatibleGlmClient(
         val payload = JSONObject().apply {
             put("model", config.model)
             put("stream", true)
-            put("temperature", config.temperature)
+            put("temperature", config.temperature.toDouble())
             put("max_tokens", config.maxTokens)
             put("messages", JSONArray().apply {
                 messages.forEach { message ->

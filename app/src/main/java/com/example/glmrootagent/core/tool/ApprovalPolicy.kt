@@ -50,6 +50,19 @@ object ApprovalPolicy {
                 )
             } else null
         }
+        "write", "patch" -> {
+            val path = action.string("path").orEmpty()
+            val preview = when (action.name) {
+                "write" -> action.string("content").orEmpty().take(300)
+                else -> "替换：\n" + action.string("find").orEmpty().take(200) +
+                    "\n→\n" + (action.string("replace") ?: action.string("new")).orEmpty().take(200)
+            }
+            ApprovalRequest(
+                tool = action.name,
+                reason = if (action.name == "write") "这个工具会写入手机上的文件，原文件会被备份后覆盖。" else "这个工具会改动手机上的文件内容，原文件会被备份。",
+                detail = "$path\n\n$preview"
+            )
+        }
         else -> if (action.name.startsWith("mcp_")) {
             ApprovalRequest(
                 tool = action.name,

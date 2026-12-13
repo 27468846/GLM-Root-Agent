@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.glmrootagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -64,6 +64,5 @@ dependencies {
     annotationProcessor(libs.room.compiler)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
-    implementation(libs.json)
     implementation(libs.security.crypto)
 }

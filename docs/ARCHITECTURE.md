@@ -108,6 +108,7 @@ ScheduleStore（JSON 文件）
 | 能力 | 现状 |
 |---|---|
 | 本地 GGUF 推理 | 只有配置骨架，`PlaceholderLocalEngine` 直接返回「未集成」 |
+| 写文件 | `write` / `patch` 已开放，带 `.bak` 备份与审批；跨 SELinux 域仍可能需要 root |
 | 终端 PTY | 无，交互式全屏程序不可用 |
 | 模型写文件 | 未开放，文件工具只读；写操作只能靠终端 |
 | MCP | 只支持 HTTP 传输，无 stdio |

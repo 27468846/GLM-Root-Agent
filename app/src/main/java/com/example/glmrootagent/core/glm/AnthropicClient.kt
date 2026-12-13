@@ -36,7 +36,7 @@ class AnthropicClient(private val config: GlmConfig) : GlmClient {
         val payload = JSONObject().apply {
             put("model", config.model)
             put("max_tokens", config.maxTokens)
-            put("temperature", config.temperature)
+            put("temperature", config.temperature.toDouble())
             put("stream", true)
             if (system.isNotBlank()) put("system", system)
             put("messages", buildTurns(messages))

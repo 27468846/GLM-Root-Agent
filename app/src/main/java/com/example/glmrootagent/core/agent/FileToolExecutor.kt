@@ -14,7 +14,8 @@ import java.util.Locale
  * 真正动手的那一层：执行模型给出的文件动作。
  * 优先用 App 自己的文件权限（MANAGE_EXTERNAL_STORAGE / 已授权目录），
  * 读不到时回落到 su（手机已 root）。
- * 只实现只读动作，写操作仍不开放。
+ * 读：list / read / stat / find；写：write / patch。
+ * 写之前一律先复制一份 .bak.<时间戳>，失败就明说，不留半截文件。
  */
 class FileToolExecutor(private val context: Context) {
 
@@ -36,6 +37,8 @@ class FileToolExecutor(private val context: Context) {
             "read", "cat" -> readText(path)
             "stat", "info" -> stat(path)
             "find", "search" -> find(path, action.query)
+            "write", "save" -> writeText(path, action.content.orEmpty(), action.append, action.content == null)
+            "patch", "replace" -> patchText(path, action.find, action.replace, action.replaceAll)
             else -> ToolResult(false, "不支持的动作", "未知 action: ${action.action}")
         }
     }
@@ -174,6 +177,118 @@ class FileToolExecutor(private val context: Context) {
         if (hits.isEmpty()) return ToolResult(false, "未找到", "在 $root 下没有匹配 $query 的条目")
         val text = hits.joinToString("\n") { "- ${it.absolutePath}  ${if (it.isDirectory) "[目录]" else humanSize(it.length())}" }
         return ToolResult(true, "找到 ${hits.size} 项", text)
+    }
+
+    // ---------------- 写 ----------------
+
+    private fun writeText(path: String, content: String, append: Boolean, missingContent: Boolean): ToolResult {
+        if (missingContent) return ToolResult(false, "缺少内容", "write 需要 content。")
+        if (content.length > 512 * 1024) {
+            return ToolResult(false, "内容过大", "单次写入上限 512KB，当前 ${content.length} 字符。请拆分或用 shell。")
+        }
+        val file = File(path)
+        if (file.exists() && file.isDirectory) {
+            return ToolResult(false, "目标是个目录", "$path 是目录，不能当文件写。")
+        }
+        val parent = file.parentFile
+        if (parent != null && !parent.exists()) {
+            val created = parent.mkdirs()
+            if (!created && !parent.exists()) {
+                // 目录建不出来，交给 su
+                runSu("mkdir -p '${quote(parent.absolutePath)}'")
+            }
+        }
+        val backup = if (file.exists() && file.isFile && !append) backupCopy(file) else null
+        val ok = runCatching {
+            if (append) file.appendText(content) else file.writeText(content)
+            true
+        }.getOrDefault(false)
+        if (ok) {
+            return ToolResult(
+                true,
+                if (append) "已追加 ${content.length} 字符" else "已写入 ${content.length} 字符",
+                buildString {
+                    appendLine("路径：${file.absolutePath}")
+                    appendLine("模式：${if (append) "追加" else "覆盖"}")
+                    appendLine("当前大小：${humanSize(file.length())}")
+                    if (backup != null) appendLine("原文件备份：$backup")
+                }.trimEnd()
+            )
+        }
+        // 直接写失败：落到 cache 再用 su 搬过去
+        val tmp = File(context.cacheDir, "write_${System.currentTimeMillis()}.tmp")
+        val staged = runCatching { tmp.writeText(content); true }.getOrDefault(false)
+        if (!staged) return ToolResult(false, "写入失败", "既没有文件写权限，也无法在缓存里准备内容。")
+        val cmd = if (append) {
+            "cat '${quote(tmp.absolutePath)}' >> '${quote(path)}'"
+        } else {
+            "cat '${quote(tmp.absolutePath)}' > '${quote(path)}'"
+        }
+        val su = runSu(cmd)
+        tmp.delete()
+        return if (su != null || File(path).exists()) {
+            ToolResult(
+                true,
+                if (append) "已追加（su）" else "已写入（su）",
+                "路径：$path\n方式：通过 su 写入\n大小：${humanSize(File(path).length())}" +
+                    (backup?.let { "\n原文件备份：$it" } ?: "")
+            )
+        } else {
+            ToolResult(false, "写入被拒绝", "App 与 su 都没能写入 $path；可能是只读分区或 SELinux 限制。")
+        }
+    }
+
+    private fun patchText(path: String, find: String?, replace: String?, all: Boolean): ToolResult {
+        if (find.isNullOrEmpty()) return ToolResult(false, "缺少匹配文本", "patch 需要 find（要替换的原文片段）。")
+        val file = File(path)
+        if (!file.exists() || file.isDirectory) {
+            return ToolResult(false, "不能修改", "$path 不存在或是目录。")
+        }
+        if (file.length() > 2L * 1024 * 1024) {
+            return ToolResult(false, "文件过大", "$path 超过 2MB，patch 只处理小文件；大文件请用 shell 配合 sed。")
+        }
+        val text = runCatching { file.readText() }.getOrNull()
+            ?: return ToolResult(false, "读取失败", "读不到 $path 的内容。")
+        val hits = countOccurrences(text, find)
+        if (hits == 0) {
+            return ToolResult(false, "没有匹配", "在 $path 里找不到要替换的原文（注意空格和换行必须完全一致）。")
+        }
+        val updated = if (all) text.replace(find, replace.orEmpty()) else text.replaceFirst(find, replace.orEmpty())
+        val backup = backupCopy(file)
+        val ok = runCatching { file.writeText(updated); true }.getOrDefault(false)
+        return if (ok) {
+            ToolResult(
+                true,
+                "已替换 ${if (all) hits else 1} 处",
+                buildString {
+                    appendLine("路径：${file.absolutePath}")
+                    appendLine("命中：$hits 处，替换：${if (all) hits else 1} 处")
+                    appendLine("大小：${humanSize(file.length())}")
+                    if (backup != null) appendLine("备份：$backup")
+                }.trimEnd()
+            )
+        } else {
+            ToolResult(false, "写入失败", "匹配到了但写不回去，可能没有写权限；原文件未被修改（备份在 ${backup ?: "无"}）。")
+        }
+    }
+
+    private fun backupCopy(file: File): String? {
+        val target = File(file.parentFile, "${file.name}.bak.${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}")
+        val ok = runCatching { file.copyTo(target, overwrite = true); true }.getOrDefault(false)
+        if (ok) return target.absolutePath
+        runSu("cp -f '${quote(file.absolutePath)}' '${quote(target.absolutePath)}'")
+        return if (target.exists()) target.absolutePath else null
+    }
+
+    private fun countOccurrences(text: String, needle: String): Int {
+        var count = 0
+        var index = text.indexOf(needle)
+        while (index >= 0) {
+            count++
+            index = text.indexOf(needle, index + needle.length)
+            if (count > 500) break
+        }
+        return count
     }
 
     private fun runSu(command: String): String? {
