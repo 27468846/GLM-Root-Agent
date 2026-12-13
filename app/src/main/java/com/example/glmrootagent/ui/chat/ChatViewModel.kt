@@ -39,6 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -696,6 +697,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // 流式没有被服务端支持（很多中转收到 stream 就断连）时，自动用非流式重试一次。
         // 只在「一个字都没收到」时重试，避免把已经显示了一半的回复推翻重来。
         if (errorMessage != null && buffer.isEmpty() && settings.isCloudMode && settings.streamEnabled) {
+            val retry = LlmClientFactory.create(
+                ApiProtocol.fromKey(settings.cloudProtocol),
+                GlmConfig(
+                    baseUrl = settings.cloudBaseUrl,
+                    apiKey = settings.cloudApiKey,
+                    model = settings.cloudModel,
+                    systemPrompt = settings.systemPrompt,
+                    temperature = settings.temperature,
+                    maxTokens = settings.maxTokens,
+                    stream = false
+                )
+            ).chat(requestMessages, emptyList())
+            errorMessage = pump(retry, assistantId, buffer)
+        }
+
+        // 502/503 是对方后端暂时不可用，隔两秒自动再试一次，别让用户手动重发
+        if (errorMessage != null && buffer.isEmpty() && settings.isCloudMode &&
+            (errorMessage.contains("HTTP 503") || errorMessage.contains("HTTP 502"))
+        ) {
+            delay(2000)
             val retry = LlmClientFactory.create(
                 ApiProtocol.fromKey(settings.cloudProtocol),
                 GlmConfig(

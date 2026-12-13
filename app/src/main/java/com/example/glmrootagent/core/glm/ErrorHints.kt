@@ -43,6 +43,17 @@ object ErrorHints {
             lower.contains("404") || lower.contains("not found") ->
                 "接口不存在（404）：Base URL 或模型名写错了，检查是否多了/少了 /v1。"
 
+            lower.contains("503") || lower.contains("502") || lower.contains("service unavailable") ||
+                lower.contains("bad gateway") ->
+                "服务端暂时不可用（502/503）：请求已经到达对方，是模型后端没起来或在排队。" +
+                    "这不是你的地址或 Key 写错。等一两分钟重发，或换一个模型再试。"
+
+            lower.contains("500") || lower.contains("internal server error") ->
+                "服务端内部错误（500）：对方处理这次请求时崩了。重发一次；连续出现就换个模型或线路。"
+
+            lower.contains("504") || lower.contains("gateway timeout") ->
+                "服务端网关超时（504）：对方上游太久没响应。稍后重试或换线路。"
+
             lower.contains("429") || lower.contains("rate limit") || lower.contains("quota") ->
                 "被限流或额度用完（429）：等一会儿再发，或换个 Key。"
 

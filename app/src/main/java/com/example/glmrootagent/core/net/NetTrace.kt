@@ -23,6 +23,10 @@ object NetTrace {
         }
     }
 
+    /** 响应体只留一小段，够看错误原因就行，避免把整段正文写进日志。 */
+    fun snippet(body: String, max: Int = 240): String =
+        body.replace(Regex("\\s+"), " ").trim().take(max)
+
     fun record(event: String) {
         val stamp = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         val line = "$stamp  $event"

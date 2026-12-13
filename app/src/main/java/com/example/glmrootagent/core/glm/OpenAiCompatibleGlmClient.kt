@@ -68,7 +68,8 @@ class OpenAiCompatibleGlmClient(
                 try {
                     val body = response.body?.string().orEmpty()
                     NetTrace.record(
-                        "非流式响应 HTTP ${response.code} · ${response.header("Content-Type").orEmpty()} · ${body.length} 字节"
+                        "非流式响应 HTTP ${response.code} · ${response.header("Content-Type").orEmpty()} · ${body.length} 字节" +
+                            if (response.isSuccessful) "" else " · ${NetTrace.snippet(body)}"
                     )
                     if (!response.isSuccessful) {
                         trySend(GlmStreamResult.Error(describeError(response.code, body)))
@@ -116,7 +117,8 @@ class OpenAiCompatibleGlmClient(
             }
 
             override fun onResponse(call: Call, response: okhttp3.Response) {
-                NetTrace.record("流式响应 HTTP ${response.code} · ${response.header("Content-Type").orEmpty()}")
+                val ct = response.header("Content-Type").orEmpty()
+                NetTrace.record("流式响应 HTTP ${response.code} · $ct")
                 var doneSent = false
                 try {
                     if (!response.isSuccessful) {
