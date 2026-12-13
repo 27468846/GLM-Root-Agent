@@ -1030,13 +1030,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         reason: String
     ) {
         val partial = assistantText.toString()
-        val shown = buildString {
-            append(partial)
-            if (partial.isBlank()) append("（没有收到任何内容）")
-            append("\n\n[已中断：")
-            append(reason)
-            append("]")
-        }
+        // 错误原因单独放在 error 字段里由界面红字展示，气泡不再重复一遍
+        val shown = partial.ifBlank { "（未收到回复）" }
         if (partial.isNotBlank()) {
             history.add(ChatMessage("assistant", "$partial\n[本段回复因故中断，可能不完整]"))
         }

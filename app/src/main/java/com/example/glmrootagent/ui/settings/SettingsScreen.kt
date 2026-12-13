@@ -215,6 +215,33 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
             )
 
             Spacer(Modifier.height(12.dp))
+            Text("常用线路", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf(
+                    Triple("NVIDIA", "https://integrate.api.nvidia.com/v1", "z-ai/glm-5.3-flash"),
+                    Triple("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat")
+                ).forEach { (name, url, modelName) ->
+                    OutlinedButton(onClick = {
+                        baseUrl = url
+                        model = modelName
+                        saved = false
+                        fetchMessage = null
+                    }) { Text(name, fontSize = 12.sp) }
+                }
+                listOf(
+                    Triple("智谱", "https://open.bigmodel.cn/api/paas/v4", "glm-4-flash"),
+                    Triple("硅基", "https://api.siliconflow.cn/v1", "Qwen/Qwen3-8B")
+                ).forEach { (name, url, modelName) ->
+                    OutlinedButton(onClick = {
+                        baseUrl = url
+                        model = modelName
+                        saved = false
+                        fetchMessage = null
+                    }) { Text(name, fontSize = 12.sp) }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it; fetchMessage = null; saved = false },
