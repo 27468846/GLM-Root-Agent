@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.glmrootagent.core.agent.ProviderCatalog
 import com.example.glmrootagent.core.glm.ApiProtocol
+import com.example.glmrootagent.core.backup.DataBackup
 import com.example.glmrootagent.core.glm.ConnectionProbe
 import com.example.glmrootagent.core.glm.GlmConfig
 import com.example.glmrootagent.core.glm.ModelListClient
@@ -448,6 +450,9 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
         MemoryAndSkillPanel(context = androidx.compose.ui.platform.LocalContext.current)
 
         Spacer(Modifier.height(20.dp))
+        BackupPanel(context = androidx.compose.ui.platform.LocalContext.current)
+
+        Spacer(Modifier.height(20.dp))
         Text("通用", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
@@ -649,6 +654,86 @@ private fun AgentCapabilityPanel(context: android.content.Context) {
     }
 }
 
+
+@Composable
+private fun BackupPanel(context: android.content.Context) {
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf<String?>(null) }
+    var ok by remember { mutableStateOf(true) }
+    var pendingRestore by remember { mutableStateOf<android.net.Uri?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    val createdAt = remember {
+        java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
+    }
+    val createBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { DataBackup.export(context, uri) }
+            ok = result.ok
+            message = result.message
+            busy = false
+        }
+    }
+    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pendingRestore = uri
+    }
+
+    Text("数据备份", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(6.dp))
+    Text(
+        "对话、技能、模板、记忆、定时任务、用量账本打成一个 zip。不含设置与 API Key。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            enabled = !busy,
+            onClick = { createBackup.launch("glm-agent-backup-$createdAt.zip") }
+        ) { Text(if (busy) "处理中…" else "备份到文件") }
+        OutlinedButton(
+            enabled = !busy,
+            onClick = { pickBackup.launch(arrayOf("application/zip", "application/octet-stream")) }
+        ) { Text("从备份恢复") }
+    }
+    message?.let {
+        Spacer(Modifier.height(6.dp))
+        Text(it, fontSize = 12.sp, color = if (ok) Success else Danger)
+    }
+
+    pendingRestore?.let { uri ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("从备份恢复？", fontSize = 15.sp) },
+            text = {
+                Text(
+                    "会用备份里的数据覆盖同名对话、技能、模板、记忆、定时任务。" +
+                        "覆盖前旧数据会另存到 backup_before_restore_时间戳/。",
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestore = null
+                    busy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { DataBackup.import(context, uri) }
+                        ok = result.ok
+                        message = result.message
+                        busy = false
+                    }
+                }) { Text("恢复", color = Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestore = null }) { Text("取消") }
+            }
+        )
+    }
+}
 
 @Composable
 private fun MemoryAndSkillPanel(context: android.content.Context) {
