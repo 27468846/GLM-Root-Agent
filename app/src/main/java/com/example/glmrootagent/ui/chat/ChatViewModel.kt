@@ -17,6 +17,7 @@ import com.example.glmrootagent.core.local.PlaceholderLocalEngine
 import com.example.glmrootagent.core.memory.AgentMemoryStore
 import com.example.glmrootagent.core.root.SukiSuRootHelper
 import com.example.glmrootagent.core.settings.SessionStore
+import com.example.glmrootagent.core.net.NetTrace
 import com.example.glmrootagent.core.settings.SettingsStore
 import com.example.glmrootagent.core.skill.SkillRepository
 import com.example.glmrootagent.core.usage.UsageStore
@@ -608,13 +609,20 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun pump(
         stream: Flow<GlmStreamResult>,
         assistantId: String,
-        buffer: StringBuilder
+        buffer: StringBuilder,
+        startedAt: Long = System.currentTimeMillis(),
+        streamed: Boolean = settings.streamEnabled
     ): String? {
         var errorMessage: String? = null
+        var firstAt = 0L
         try {
             stream.collect { result ->
                 when (result) {
                     is GlmStreamResult.TextDelta -> {
+                        if (firstAt == 0L) {
+                            firstAt = System.currentTimeMillis()
+                            NetTrace.record("首字 ${firstAt - startedAt}ms · ${settings.cloudModel} · 流式=$streamed")
+                        }
                         buffer.append(result.text)
                         replaceAssistant(assistantId, visibleText(buffer), BubblePhase.Thinking)
                         persist(force = false)
@@ -640,6 +648,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Throwable) {
             errorMessage = ErrorHints.explain(e)
         }
+        val cost = System.currentTimeMillis() - startedAt
+        NetTrace.record(
+            (if (errorMessage == null) "完成" else "失败") + " 总耗时 ${cost}ms · ${buffer.length}字 · ${settings.cloudModel}"
+        )
         return errorMessage
     }
 
@@ -669,6 +681,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val requestMessages = listOf(ChatMessage("system", systemContent)) + history
         val startedAt = System.currentTimeMillis()
         val promptChars = requestMessages.joinToString("") { it.content }.length
+        NetTrace.record(
+            "请求 ${settings.cloudModel} · 流式=${settings.streamEnabled} · 提示 ${promptChars}字 · ${requestMessages.size}条"
+        )
         val stream: Flow<GlmStreamResult> = if (settings.isCloudMode) {
             LlmClientFactory.create(
                 ApiProtocol.fromKey(settings.cloudProtocol),
@@ -692,7 +707,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             localEngine.generate(requestMessages)
         }
 
-        var errorMessage = pump(stream, assistantId, buffer)
+        var errorMessage = pump(stream, assistantId, buffer, startedAt, settings.streamEnabled)
 
         // 流式没有被服务端支持（很多中转收到 stream 就断连）时，自动用非流式重试一次。
         // 只在「一个字都没收到」时重试，避免把已经显示了一半的回复推翻重来。
@@ -709,7 +724,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     stream = false
                 )
             ).chat(requestMessages, emptyList())
-            errorMessage = pump(retry, assistantId, buffer)
+            errorMessage = pump(retry, assistantId, buffer, startedAt, false)
         }
 
         // 502/503 是对方后端暂时不可用，隔两秒自动再试一次，别让用户手动重发
@@ -732,7 +747,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     stream = false
                 )
             ).chat(requestMessages, emptyList())
-            errorMessage = pump(retry, assistantId, buffer)
+            errorMessage = pump(retry, assistantId, buffer, startedAt, false)
         }
 
         recordUsage(startedAt, promptChars, buffer.toString(), errorMessage == null && buffer.isNotBlank())
