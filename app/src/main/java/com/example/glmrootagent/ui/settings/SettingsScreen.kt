@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -45,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.glmrootagent.core.agent.ProviderCatalog
 import com.example.glmrootagent.core.glm.ApiProtocol
+import com.example.glmrootagent.core.glm.ConnectionProbe
+import com.example.glmrootagent.core.glm.GlmConfig
 import com.example.glmrootagent.core.glm.ModelListClient
 import com.example.glmrootagent.core.memory.AgentMemoryStore
 import com.example.glmrootagent.core.root.SukiSuRootHelper
@@ -72,6 +75,10 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
     var fetching by remember { mutableStateOf(false) }
     var fetchMessage by remember { mutableStateOf<String?>(null) }
     var fetchFailed by remember { mutableStateOf(false) }
+
+    var probing by remember { mutableStateOf(false) }
+    var probeMessage by remember { mutableStateOf<String?>(null) }
+    var probeOk by remember { mutableStateOf(false) }
 
     var localLlm by remember { mutableStateOf(store.localLlmPath) }
     var localMmproj by remember { mutableStateOf(store.localMmprojPath) }
@@ -298,6 +305,53 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
                 }
             }
 
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = {
+                        if (baseUrl.isBlank() || model.isBlank()) {
+                            probeOk = false
+                            probeMessage = "先填接口地址和模型名"
+                            return@OutlinedButton
+                        }
+                        probing = true
+                        probeMessage = null
+                        scope.launch {
+                            val result = ConnectionProbe.probe(
+                                ApiProtocol.fromKey(protocolKey),
+                                GlmConfig(
+                                    baseUrl = baseUrl,
+                                    apiKey = apiKey,
+                                    model = model,
+                                    systemPrompt = "",
+                                    temperature = temperature,
+                                    maxTokens = maxTokensText.toIntOrNull() ?: 1024
+                                )
+                            )
+                            probeOk = result.ok
+                            probeMessage = result.message
+                            probing = false
+                        }
+                    },
+                    enabled = !probing
+                ) {
+                    Text(if (probing) "测试中…" else "测一次对话")
+                }
+                if (probing) {
+                    Spacer(Modifier.width(10.dp))
+                    CircularProgressIndicator(Modifier.width(16.dp), strokeWidth = 2.dp)
+                }
+            }
+            probeMessage?.let {
+                Text(
+                    it,
+                    color = if (probeOk) Success else Danger,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
             if (models.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Column(
@@ -379,7 +433,9 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit = {}) {
 
             Spacer(Modifier.height(12.dp))
             Text(
-                "原生推理库还没集成，本地模式目前只能验证文件是否就位，不能离线生成回复。",
+                "原生推理库还没集成，本地模式目前只能验证文件是否就位，不能离线生成回复。" +
+                    "想现在就用本地模型：在 Termux 里跑 llama.cpp 的 llama-server -m model.gguf --port 8080，" +
+                    "然后把「云端 API → OpenAI 兼容」的地址填成 http://127.0.0.1:8080/v1，模型名随便填，这条路径是真实可用的。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Danger
             )
