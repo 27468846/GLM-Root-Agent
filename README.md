@@ -85,6 +85,11 @@ app/src/main/java/com/example/glmrootagent/
 └── ui/             对话 / 终端 / 文件 / 能力(技能·MCP·用量·体检) / 自动化 / 设置
 ```
 
+## 文档
+
+- `docs/ARCHITECTURE.md`：一轮对话、工具、MCP、终端、定时任务、用量的数据流与不变量
+- `docs/CHANGELOG.md`：0.1.0 → 0.5.0 的变更记录
+
 ## 协议与安全边界
 
 - 工具调用走 JSON 协议，见 `PROTOCOL.md`；模型只发请求，执行永远在 App 侧。

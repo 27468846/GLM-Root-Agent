@@ -54,11 +54,23 @@ private val TermBorder = Color(0xFF30363D)
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun TerminalScreen(viewModel: TerminalViewModel = viewModel()) {
+fun TerminalScreen(
+    seedCommand: String? = null,
+    onSeedConsumed: () -> Unit = {},
+    viewModel: TerminalViewModel = viewModel()
+) {
     val state by viewModel.state.collectAsState()
     val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
     val plainText = remember(state.lines) { state.lines.joinToString("\n") { it.text } }
+
+    LaunchedEffect(seedCommand) {
+        val command = seedCommand
+        if (!command.isNullOrBlank()) {
+            viewModel.runQuick(command)
+            onSeedConsumed()
+        }
+    }
 
     LaunchedEffect(state.lines.size) {
         if (state.lines.isNotEmpty()) {

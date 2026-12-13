@@ -16,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +41,7 @@ import com.example.glmrootagent.ui.terminal.TerminalScreen
 @Composable
 fun AppShell(settingsStore: SettingsStore) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var terminalSeed by remember { mutableStateOf<String?>(null) }
 
     Column(
         Modifier
@@ -53,8 +56,16 @@ fun AppShell(settingsStore: SettingsStore) {
         ) {
             when (tab) {
                 0 -> ChatScreen(onOpenSettings = { tab = 5 })
-                1 -> TerminalScreen()
-                2 -> FileBrowserScreen()
+                1 -> TerminalScreen(
+                    seedCommand = terminalSeed,
+                    onSeedConsumed = { terminalSeed = null }
+                )
+                2 -> FileBrowserScreen(
+                    onOpenInTerminal = { path ->
+                        terminalSeed = "cd \"$path\" && pwd"
+                        tab = 1
+                    }
+                )
                 3 -> SkillsHubScreen()
                 4 -> AutomationScreen()
                 else -> SettingsScreen(settingsStore, onBack = { tab = 0 })

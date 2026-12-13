@@ -57,7 +57,10 @@ import kotlinx.coroutines.delay
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun FileBrowserScreen(viewModel: FileBrowserViewModel = viewModel()) {
+fun FileBrowserScreen(
+    onOpenInTerminal: ((String) -> Unit)? = null,
+    viewModel: FileBrowserViewModel = viewModel()
+) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
 
@@ -89,6 +92,9 @@ fun FileBrowserScreen(viewModel: FileBrowserViewModel = viewModel()) {
             )
             Spacer(Modifier.weight(1f))
             FileAction("上级") { viewModel.up() }
+            if (onOpenInTerminal != null) {
+                FileAction("终端") { onOpenInTerminal(state.path) }
+            }
             FileAction("刷新") { viewModel.refresh() }
         }
 
