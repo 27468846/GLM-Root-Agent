@@ -1,0 +1,165 @@
+package com.example.glmrootagent.core.glm
+
+import android.util.Base64
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** Anthropic Messages API（Claude 官方与兼容端点）。 */
+class AnthropicClient(private val config: GlmConfig) : GlmClient {
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    override fun chat(
+        messages: List<ChatMessage>,
+        tools: List<AgentToolDefinition>
+    ): Flow<GlmStreamResult> = callbackFlow {
+        val system = messages.filter { it.role == "system" }
+            .joinToString("\n\n") { it.content }
+            .trim()
+
+        val payload = JSONObject().apply {
+            put("model", config.model)
+            put("max_tokens", config.maxTokens)
+            put("temperature", config.temperature)
+            put("stream", true)
+            if (system.isNotBlank()) put("system", system)
+            put("messages", buildTurns(messages))
+        }
+
+        val request = Request.Builder()
+            .url(ProviderUrls.chatUrl(ApiProtocol.ANTHROPIC, config.baseUrl, config.model))
+            .addHeader("x-api-key", config.apiKey.trim().removePrefix("Bearer ").trim())
+            .addHeader("anthropic-version", "2023-06-01")
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+
+        val call = client.newCall(request)
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                trySend(GlmStreamResult.Error(e.message ?: "网络错误"))
+                close()
+            }
+
+            override fun onResponse(call: Call, response: okhttp3.Response) {
+                var done = false
+                try {
+                    if (!response.isSuccessful) {
+                        val body = response.body?.string().orEmpty()
+                        val detail = runCatching {
+                            JSONObject(body).optJSONObject("error")?.optString("message")
+                        }.getOrNull()
+                        trySend(GlmStreamResult.Error(if (detail.isNullOrBlank()) "HTTP ${response.code}" else "HTTP ${response.code}：$detail"))
+                        done = true
+                        return
+                    }
+                    response.body?.byteStream()?.bufferedReader()?.use { reader ->
+                        var line = reader.readLine()
+                        while (line != null) {
+                            if (line.startsWith("data:")) {
+                                val data = line.removePrefix("data:").trim()
+                                if (data.isNotEmpty() && data != "[DONE]") {
+                                    when (val parsed = parseEvent(data)) {
+                                        is GlmStreamResult.TextDelta -> trySend(parsed)
+                                        is GlmStreamResult.Error -> {
+                                            trySend(parsed); done = true
+                                        }
+                                        is GlmStreamResult.Done -> {
+                                            trySend(parsed); done = true
+                                        }
+                                        else -> Unit
+                                    }
+                                }
+                            }
+                            line = reader.readLine()
+                        }
+                    }
+                    if (!done) {
+                        trySend(GlmStreamResult.Done("eof"))
+                        done = true
+                    }
+                } catch (e: Throwable) {
+                    if (!done) trySend(GlmStreamResult.Error("连接中断：${e.message ?: e.javaClass.simpleName}"))
+                } finally {
+                    response.close()
+                    close()
+                }
+            }
+        })
+
+        awaitClose { call.cancel() }
+    }
+
+    private fun parseEvent(data: String): GlmStreamResult? = runCatching {
+        val json = JSONObject(data)
+        when (json.optString("type")) {
+            "content_block_delta" -> {
+                val text = json.optJSONObject("delta")?.optString("text").orEmpty()
+                if (text.isNotEmpty()) GlmStreamResult.TextDelta(text) else null
+            }
+            "message_stop" -> GlmStreamResult.Done("stop")
+            "error" -> GlmStreamResult.Error(
+                json.optJSONObject("error")?.optString("message").orEmpty().ifBlank { "Anthropic 返回错误" }
+            )
+            else -> null
+        }
+    }.getOrNull()
+
+    /** 合并连续同角色消息，图片转 base64 块。 */
+    private fun buildTurns(messages: List<ChatMessage>): JSONArray {
+        data class Turn(val role: String, val blocks: MutableList<JSONObject>)
+
+        val turns = mutableListOf<Turn>()
+        messages.filter { it.role != "system" }.forEach { message ->
+            val role = if (message.role == "assistant") "assistant" else "user"
+            val blocks = mutableListOf<JSONObject>()
+            val images = message.attachments.filter { it.isImage && it.bytes != null }
+            if (message.content.isNotBlank()) {
+                blocks.add(JSONObject().put("type", "text").put("text", message.content))
+            }
+            images.forEach { att ->
+                blocks.add(
+                    JSONObject()
+                        .put("type", "image")
+                        .put(
+                            "source",
+                            JSONObject()
+                                .put("type", "base64")
+                                .put("media_type", att.mime)
+                                .put("data", Base64.encodeToString(att.bytes, Base64.NO_WRAP))
+                        )
+                )
+            }
+            if (blocks.isEmpty()) return@forEach
+            val last = turns.lastOrNull()
+            if (last != null && last.role == role) last.blocks.addAll(blocks)
+            else turns.add(Turn(role, blocks))
+        }
+
+        return JSONArray().apply {
+            turns.forEach { turn ->
+                put(
+                    JSONObject()
+                        .put("role", turn.role)
+                        .put("content", JSONArray().apply { turn.blocks.forEach { put(it) } })
+                )
+            }
+        }
+    }
+}

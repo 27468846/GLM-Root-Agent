@@ -1,0 +1,7 @@
+[
+{
+  "directory": "/home/user/Doubao/chats/38460250813113346/GLM-Root-Agent-src/root-helper/.cxx/Debug/2g6z2q1h/arm64-v8a",
+  "command": "/home/user/android-sdk/ndk/26.1.10909125/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android26 --sysroot=/home/user/android-sdk/ndk/26.1.10909125/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Droot_helper_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -fno-limit-debug-info  -fPIC -o CMakeFiles/root_helper.dir/helper.cpp.o -c /home/user/Doubao/chats/38460250813113346/GLM-Root-Agent-src/root-helper/src/main/cpp/helper.cpp",
+  "file": "/home/user/Doubao/chats/38460250813113346/GLM-Root-Agent-src/root-helper/src/main/cpp/helper.cpp"
+}
+]

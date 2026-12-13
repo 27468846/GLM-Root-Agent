@@ -1,0 +1,3 @@
+/home/user/Doubao/chats/38460250813113346/GLM-Root-Agent-src/root-helper/.cxx/Debug/2g6z2q1h/arm64-v8a/CMakeFiles/root_helper.dir
+/home/user/Doubao/chats/38460250813113346/GLM-Root-Agent-src/root-helper/.cxx/Debug/2g6z2q1h/arm64-v8a/CMakeFiles/edit_cache.dir
+/home/user/Doubao/chats/38460250813113346/GLM-Root-Agent-src/root-helper/.cxx/Debug/2g6z2q1h/arm64-v8a/CMakeFiles/rebuild_cache.dir
