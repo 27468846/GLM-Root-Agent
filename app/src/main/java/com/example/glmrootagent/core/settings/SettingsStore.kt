@@ -38,14 +38,21 @@ class SettingsStore(context: Context) {
         set(value) = prefs.edit().putFloat("temperature", value.coerceIn(0f, 2f)).apply()
 
     /** 单次回复上限 token。 */
+    /** 单次回复上限 token。0 表示不发这个字段，交给服务端默认（与 v16 一致）。 */
     var maxTokens: Int
-        get() = prefs.getInt("max_tokens", 8192)
-        set(value) = prefs.edit().putInt("max_tokens", value.coerceIn(256, 65536)).apply()
+        get() = prefs.getInt("max_tokens", 0)
+        set(value) = prefs.edit().putInt("max_tokens", value.coerceIn(0, 65536)).apply()
 
-    /** 流式输出。默认关：部分中转接口收到 stream=true 会直接断连。 */
+    /** 流式输出。默认开：首字立刻可见，体感与 v16 一致；零字节失败会自动降级非流式。 */
     var streamEnabled: Boolean
-        get() = prefs.getBoolean("stream_enabled", false)
+        get() = prefs.getBoolean("stream_enabled", true)
         set(value) = prefs.edit().putBoolean("stream_enabled", value).apply()
+
+    /** 老用户之前被默认关过流式，这里一次性打开，避免升级后仍是「憋两分钟」。 */
+    fun migrateStreamDefault() {
+        if (prefs.getBoolean("stream_default_v2", false)) return
+        prefs.edit().putBoolean("stream_enabled", true).putBoolean("stream_default_v2", true).apply()
+    }
 
     var localLlmPath: String
         get() = prefs.getString("local_llm_path", "").orEmpty()

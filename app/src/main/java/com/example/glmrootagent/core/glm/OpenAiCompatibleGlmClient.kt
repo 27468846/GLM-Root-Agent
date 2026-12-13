@@ -193,7 +193,7 @@ class OpenAiCompatibleGlmClient(
             put("model", config.model)
             put("stream", stream)
             put("temperature", config.temperature.toDouble())
-            put("max_tokens", config.maxTokens)
+            if (config.maxTokens > 0) put("max_tokens", config.maxTokens)
             put("messages", JSONArray().apply {
                 messages.forEach { message ->
                     put(buildMessage(message))

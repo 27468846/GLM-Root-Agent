@@ -168,7 +168,7 @@ class GeminiClient(private val config: GlmConfig) : GlmClient {
             put(
                 "generationConfig",
                 JSONObject()
-                    .put("maxOutputTokens", config.maxTokens)
+                    .put("maxOutputTokens", if (config.maxTokens > 0) config.maxTokens else 8192)
                     .put("temperature", config.temperature.toDouble())
             )
         }

@@ -147,7 +147,7 @@ class AnthropicClient(private val config: GlmConfig) : GlmClient {
             .trim()
         return JSONObject().apply {
             put("model", config.model)
-            put("max_tokens", config.maxTokens)
+            put("max_tokens", if (config.maxTokens > 0) config.maxTokens else 8192)
             put("temperature", config.temperature.toDouble())
             put("stream", stream)
             if (system.isNotBlank()) put("system", system)

@@ -2,6 +2,7 @@ package com.example.glmrootagent
 
 import android.app.Application
 import com.example.glmrootagent.core.net.NetTrace
+import com.example.glmrootagent.core.settings.SettingsStore
 import com.example.glmrootagent.core.mcp.McpManager
 import com.example.glmrootagent.core.schedule.ScheduleNotifier
 import com.example.glmrootagent.core.schedule.ScheduleScheduler
@@ -16,6 +17,7 @@ class GlmApp : Application() {
     override fun onCreate() {
         NetTrace.attach(this)
         super.onCreate()
+        SettingsStore(this).migrateStreamDefault()
         McpManager.init(this)
         ToolRegistry.dynamicProvider = { McpManager.toolSpecs() }
         ScheduleNotifier.ensureChannel(this)
