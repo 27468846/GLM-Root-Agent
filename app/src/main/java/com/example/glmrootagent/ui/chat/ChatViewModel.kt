@@ -727,6 +727,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             errorMessage = pump(retry, assistantId, buffer, startedAt, false)
         }
 
+        // 断流续写：已经出了一半内容才断，就带着半截回复让对方接着写，别让用户重发
+        if (errorMessage != null && buffer.isNotBlank() && settings.isCloudMode) {
+            NetTrace.record("断流续写 · ${settings.cloudModel} · 已有 ${buffer.length} 字")
+            val contMessages = requestMessages +
+                ChatMessage("assistant", buffer.toString()) +
+                ChatMessage(
+                    "user",
+                    "（上一段回复在传输中被截断。请紧接上文继续输出，不要重复已经写过的内容，不要重新调用工具，也不要解释发生了什么。）"
+                )
+            val retry = LlmClientFactory.create(
+                ApiProtocol.fromKey(settings.cloudProtocol),
+                GlmConfig(
+                    baseUrl = settings.cloudBaseUrl,
+                    apiKey = settings.cloudApiKey,
+                    model = settings.cloudModel,
+                    systemPrompt = settings.systemPrompt,
+                    temperature = settings.temperature,
+                    maxTokens = settings.maxTokens,
+                    stream = false
+                )
+            ).chat(contMessages, emptyList())
+            errorMessage = pump(retry, assistantId, buffer, startedAt, false)
+        }
+
         // 502/503 是对方后端暂时不可用，隔两秒自动再试一次，别让用户手动重发
         if (errorMessage != null && buffer.isEmpty() && settings.isCloudMode &&
             (errorMessage.contains("HTTP 503") || errorMessage.contains("HTTP 502")) &&

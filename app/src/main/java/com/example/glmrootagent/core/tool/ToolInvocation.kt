@@ -36,10 +36,19 @@ object ToolInvocationParser {
 
     fun stripToolBlocks(text: String): String {
         var out = text
+        // 模型有时会套一层 <tool_call> 标签，正文里不该出现这个
+        out = out.replace(Regex("<tool_call>.*?</tool_call>", RegexOption.DOT_MATCHES_ALL), "")
+        out = out.replace(Regex("</?tool_call>"), "")
+        out = out.replace(Regex("<tool_call>.*$", RegexOption.DOT_MATCHES_ALL), "")
         for (raw in extractJsonObjects(text).asReversed()) {
-            val call = parseObject(raw) ?: continue
-            if (ToolRegistry.byName(call.name) == null) continue
-            out = out.replace(raw, "")
+            val call = parseObject(raw)
+            val looksLikeCall = raw.contains("\"tool\"") &&
+                (raw.contains("\"args\"") || raw.contains("\"command\"") || raw.contains("\"path\""))
+            when {
+                call == null && looksLikeCall -> out = out.replace(raw, "")
+                call == null -> Unit
+                ToolRegistry.byName(call.name) != null || looksLikeCall -> out = out.replace(raw, "")
+            }
         }
         out = out.replace(Regex("```(?:json)?\\s*```", RegexOption.IGNORE_CASE), "")
         out = out.replace(Regex("\\n{3,}"), "\n\n")

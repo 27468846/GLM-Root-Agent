@@ -141,6 +141,7 @@ object ToolRegistry {
         appendLine("   改文件用 patch（先 read 拿到原文再精确替换），新建/整体重写用 write；两者都会自动备份。")
         appendLine("2. 破坏性操作（禁用应用、改系统开关）先说明后果再执行。")
         appendLine("3. 不需要动手时直接正常回答，不要附带 JSON。")
+        appendLine("5. 正文只写一两句人话说明你打算做什么；命令、路径、参数一律放进 JSON，不要在正文里重复，也不要输出 <tool_call> 之类的标签。")
         appendLine("4. 工具报错就如实说明，换一条路或请用户确认，不要重复同一个失败调用。")
     }.trimEnd()
 }
